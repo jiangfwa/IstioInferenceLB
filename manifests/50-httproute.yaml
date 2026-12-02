@@ -1,0 +1,31 @@
+# 把 gRPC path 路由到 InferencePool（不是 Service）。
+#
+# backendRef 关键点：group/kind 指到 InferencePool，**不要写 port**——
+# 后端端口来自 InferencePool.spec.targetPorts，写上 port 会让 Istio 当成普通 Service 引用。
+#
+# 两条 match：
+#   /asr.v1.AsrService/  → Transcribe 与 StreamTranscribe（gRPC 的 :path 就是 /<svc>/<method>）
+#   /                    → grpcurl 的反射 / health / 其他探路请求也能进到后端
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: asr-route
+  namespace: asrlab
+  labels:
+    app.kubernetes.io/part-of: asrlab
+spec:
+  parentRefs:
+    - name: asr-gateway
+      namespace: asrlab
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /asr.v1.AsrService/
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - group: inference.networking.k8s.io
+          kind: InferencePool
+          name: asr-pool

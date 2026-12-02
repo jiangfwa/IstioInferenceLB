@@ -1,0 +1,12 @@
+# 构建产物与本地缓存（1.3G 的 Go 缓存不进仓库）
+.cache/
+.bin/
+build/
+tmp/
+*.tar
+*.log
+.DS_Store
+
+# 误编译进源码目录的二进制
+/epp/epp
+/grpc-worker/grpc-worker

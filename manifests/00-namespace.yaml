@@ -1,0 +1,8 @@
+# asrlab：worker / epp / 网关相关对象全部放在这个命名空间。
+# 与 manifests/kind-lab.yaml 的集群创建配置无关，集群名固定为 lab（context kind-lab）。
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: asrlab
+  labels:
+    app.kubernetes.io/part-of: asrlab

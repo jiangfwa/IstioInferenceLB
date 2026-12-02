@@ -1,0 +1,21 @@
+# 默认不启用：官方 task 的 DestinationRule 要求 gateway→EPP 走 SIMPLE TLS。
+# 自研 EPP 是明文 gRPC，启用会导致 TLS_error WRONG_VERSION_NUMBER。
+# 需要时手动 kubectl apply -f 本文件，并给 EPP 配证书。
+# 网关 → EPP 的 ext_proc gRPC 连接默认是明文，Istio 侧要求这里显式声明 SIMPLE TLS。
+# 不加这条 DestinationRule，ext_proc 连不上 EPP，表现为所有请求 503 / 路由不生效。
+#
+# insecureSkipVerify: true 是 POC 场景：EPP 用 Istio 自动注入的证书，客户端不校验服务端证书链，
+# 生产环境应换成 proper TLS（或 Istio 的 AUTO mTLS）。
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: endpoint-picker-tls
+  namespace: asrlab
+  labels:
+    app.kubernetes.io/part-of: asrlab
+spec:
+  host: endpoint-picker-svc.asrlab.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: SIMPLE
+      insecureSkipVerify: true

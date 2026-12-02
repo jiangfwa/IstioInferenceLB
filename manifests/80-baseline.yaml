@@ -1,0 +1,49 @@
+# 对照组：不经过 EPP/ext_proc，直接用普通 Service 的 kube-proxy 轮询。
+# 用独立的 Gateway + NodePort 30081（EPP 路径是 30080），两条链路并行对比。
+apiVersion: v1
+kind: Service
+metadata:
+  name: asr-worker-svc
+  namespace: asrlab
+  labels:
+    app: asr-worker
+spec:
+  selector:
+    app: asr-worker
+  ports:
+    - name: grpc
+      port: 50051
+      targetPort: 50051
+      appProtocol: kubernetes.io/h2c
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: asr-gateway-base
+  namespace: asrlab
+spec:
+  gatewayClassName: istio
+  listeners:
+    - name: http
+      port: 80
+      protocol: HTTP
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: asr-route-base
+  namespace: asrlab
+spec:
+  parentRefs:
+    - name: asr-gateway-base
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: asr-worker-svc
+          port: 50051

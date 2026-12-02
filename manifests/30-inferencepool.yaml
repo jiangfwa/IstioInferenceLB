@@ -1,0 +1,28 @@
+# GIE InferencePool（v1，已 GA）。它直接选 Pod 而不是 Service：
+# 网关拿到 EPP 返回的 podIP:port 后直连，绕过 kube-proxy 的随机转发。
+#
+# v1 字段注意（对照 CRD inferencepools.inference.networking.k8s.io/v1）：
+#   - selector 只支持 matchLabels（结构上兼容 Service selector），必填
+#   - targetPorts 是数组且 maxItems: 1
+#   - endpointPickerRef 在 kind=Service（默认）时 port 必填，且填的是 **Service 端口**（9002），不是 targetPort
+#   - failureMode 是 endpointPickerRef 的子字段（不是 spec 顶层），默认 FailClose，这里显式 FailOpen：
+#     EPP 挂了流量退化为普通集群 LB，不 5xx 蔓延
+apiVersion: inference.networking.k8s.io/v1
+kind: InferencePool
+metadata:
+  name: asr-pool
+  namespace: asrlab
+  labels:
+    app.kubernetes.io/part-of: asrlab
+spec:
+  selector:
+    matchLabels:
+      app: asr-worker
+  targetPorts:
+    - number: 50051
+  endpointPickerRef:
+    name: endpoint-picker-svc
+    kind: Service
+    port:
+      number: 9002
+    failureMode: FailOpen

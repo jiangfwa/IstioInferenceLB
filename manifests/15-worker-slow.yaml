@@ -1,0 +1,46 @@
+# 异构对照组：1 个慢速 worker（SPEEDUP=10，即 10 倍耗时），标签与普通 worker 相同，
+# 因此同时进入 InferencePool 和对照 Service。用来验证 EPP 会不会把流量从慢节点挪走。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: asr-worker-slow
+  namespace: asrlab
+  labels:
+    app: asr-worker
+    tier: slow
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: asr-worker
+      tier: slow
+  template:
+    metadata:
+      labels:
+        app: asr-worker
+        tier: slow
+    spec:
+      containers:
+        - name: worker
+          image: asrlab/worker:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: SPEEDUP
+              value: "1"
+          ports:
+            - name: grpc
+              containerPort: 50051
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 5

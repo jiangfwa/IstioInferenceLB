@@ -1,0 +1,136 @@
+# 自研 Endpoint Picker（EPP）：Envoy 通过 ext_proc gRPC :9002 找它要 podIP:port。
+#   - :9002  ext_proc（Service endpoint-picker-svc，appProtocol: http2）
+#   - :9090  /metrics
+# RBAC 只需读 inferencepools + pods，用来发现 InferencePool 成员并 scrape 指标。
+#
+# 同一个文件里放 5 个对象：ServiceAccount / Role / RoleBinding / Deployment / Service。
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: endpoint-picker
+  namespace: asrlab
+  labels:
+    app: asr-epp
+    app.kubernetes.io/name: asr-epp
+    app.kubernetes.io/component: endpoint-picker
+    app.kubernetes.io/part-of: asrlab
+---
+# InferencePool 的 selector 是 LabelSelector，EPP 要自己读 pool 才知道选哪些 Pod；
+# pods 用于拿 podIP 与 Ready 状态。
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: endpoint-picker
+  namespace: asrlab
+  labels:
+    app: asr-epp
+    app.kubernetes.io/name: asr-epp
+    app.kubernetes.io/component: endpoint-picker
+    app.kubernetes.io/part-of: asrlab
+rules:
+  - apiGroups: ["inference.networking.k8s.io"]
+    resources: ["inferencepools"]
+    verbs: ["get", "list", "watch"]
+  # T13：EPP 需要把 InferenceObjective 的 priority 读进缓存（v1alpha2）。
+  - apiGroups: ["inference.networking.x-k8s.io"]
+    resources: ["inferenceobjectives"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: endpoint-picker
+  namespace: asrlab
+  labels:
+    app: asr-epp
+    app.kubernetes.io/name: asr-epp
+    app.kubernetes.io/component: endpoint-picker
+    app.kubernetes.io/part-of: asrlab
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: endpoint-picker
+subjects:
+  - kind: ServiceAccount
+    name: endpoint-picker
+    namespace: asrlab
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: endpoint-picker
+  namespace: asrlab
+  labels:
+    app: asr-epp
+    app.kubernetes.io/name: asr-epp
+    app.kubernetes.io/component: endpoint-picker
+    app.kubernetes.io/part-of: asrlab
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: asr-epp
+  template:
+    metadata:
+      labels:
+        app: asr-epp
+        app.kubernetes.io/name: asr-epp
+        app.kubernetes.io/component: endpoint-picker
+        app.kubernetes.io/part-of: asrlab
+    spec:
+      serviceAccountName: endpoint-picker
+      containers:
+        - name: epp
+          image: asrlab/epp:dev
+          imagePullPolicy: IfNotPresent
+          args:
+            - --pool-name=asr-pool
+            - --pool-namespace=asrlab
+          ports:
+            - name: ext-proc
+              containerPort: 9002
+              protocol: TCP
+            - name: metrics
+              containerPort: 9090
+              protocol: TCP
+          # 只做 TCP readiness，不设 liveness：EPP 未就绪时网关按 FailOpen 降级，
+          # 而 liveness 失败会把一个只是暂时抓不到指标的 EPP 重启掉。
+          # 若 epp 镜像的 gRPC 端口不是 9002，删掉这段 probe 或改成对应端口。
+          readinessProbe:
+            tcpSocket:
+              port: ext-proc
+            initialDelaySeconds: 3
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+---
+# Istio 的 ext_proc filter 通过这个 Service 连 EPP。
+# appProtocol: http2 必填：不加则 Istio 按 HTTP/1.1 建 cluster，gRPC 握手失败。
+# 60-destinationrule.yaml 再给这条连接加 SIMPLE TLS（Istio 侧要求）。
+apiVersion: v1
+kind: Service
+metadata:
+  name: endpoint-picker-svc
+  namespace: asrlab
+  labels:
+    app: asr-epp
+    app.kubernetes.io/name: asr-epp
+    app.kubernetes.io/component: endpoint-picker
+    app.kubernetes.io/part-of: asrlab
+spec:
+  type: ClusterIP
+  selector:
+    app: asr-epp
+  ports:
+    - name: ext-proc
+      port: 9002
+      targetPort: ext-proc
+      protocol: TCP
+      appProtocol: http2

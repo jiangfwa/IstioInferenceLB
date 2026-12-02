@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package asr.v1;
+
+option go_package = "asrlab/proto/gen;asrpb";
+
+// AsrService 模拟一个 ASR 推理服务：unary 转写 + 双向流式转写。
+service AsrService {
+  // 一次性转写：请求体带整段音频，处理时长与 duration_ms 成正比。
+  rpc Transcribe(TranscribeRequest) returns (TranscribeResponse);
+
+  // 流式转写：客户端持续推音频，服务端按 chunk 回文本。
+  rpc StreamTranscribe(stream AudioChunk) returns (stream TranscriptChunk);
+}
+
+message TranscribeRequest {
+  string model = 1;        // 例如 "whisper-large-v3"，用于模拟模型加载判断
+  string language = 2;     // 例如 "zh" / "en"，空表示自动
+  bytes audio = 3;         // 原始音频（内容不重要，长度用于模拟负载）
+  int32 duration_ms = 4;   // 音频时长；worker 按它模拟处理耗时
+}
+
+message TranscribeResponse {
+  string text = 1;
+  string model = 2;
+  string worker = 3;       // 处理该请求的 worker 标识，用于压测时核对分布
+  int64 elapsed_ms = 4;
+}
+
+message AudioChunk {
+  bytes data = 1;
+  int32 duration_ms = 2;   // 该 chunk 对应的音频时长
+}
+
+message TranscriptChunk {
+  string text = 1;
+  bool final = 2;
+  string worker = 3;
+}

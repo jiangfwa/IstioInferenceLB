@@ -1,0 +1,31 @@
+# 网关实例。gatewayClassName: istio 由 istiod 的 Gateway API deployment controller 接管：
+# 它会自动创建 Deployment `asr-gateway-istio` 和同名 Service（以及 HPA），不要手写这两个对象。
+#
+# 依赖：istiod 已开 ENABLE_GATEWAY_API_INFERENCE_EXTENSION（+ 兼容旧名
+# SUPPORT_GATEWAY_API_INFERENCE_EXTENSION），否则 InferencePool 后端不会被编译成 cluster。
+#
+# listener 只有 80/HTTP：gRPC 就是 HTTP/2，Envoy 的 http_connection_manager 用 AUTO codec，
+# 明文 h2c 直接可用，不需要单独的 gRPC 协议 listener。
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: asr-gateway
+  namespace: asrlab
+  labels:
+    app.kubernetes.io/part-of: asrlab
+spec:
+  gatewayClassName: istio
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      # 只接受同 namespace（asrlab）的 HTTPRoute，缩小爆炸半径。
+      allowedRoutes:
+        namespaces:
+          from: Same
+        kinds:
+          - group: gateway.networking.k8s.io
+            kind: HTTPRoute
+          # GRPCRoute + InferencePool 实测可用（ResolvedRefs=True）：T7 结论。
+          - group: gateway.networking.k8s.io
+            kind: GRPCRoute

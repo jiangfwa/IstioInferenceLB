@@ -1,0 +1,19 @@
+# 网关自动生成的 Service 叫 `<Gateway 名>-istio`，默认 ClusterIP，宿主机访问不到。
+# 改成 NodePort 30080 才能走 kind 的 host:8080 → 30080 映射（见 manifests/kind-lab.yaml）。
+#
+# 这不是可以 kubectl apply 的对象，是一段 strategic-merge patch（故意不放进 kustomization.yaml）。
+# 用：
+#   kubectl -n asrlab patch svc asr-gateway-istio --type=strategic \
+#     --patch-file manifests/70-gateway-nodeport.yaml
+#
+# 等价的一行命令：
+#   kubectl -n asrlab patch svc asr-gateway-istio --type=strategic \
+#     -p '{"spec":{"type":"NodePort","ports":[{"port":80,"nodePort":30080}]}}'
+#
+# 按 port: 80 合并（StrategicMerge 的 merge key 是 port），status-port / https 端口保持不变。
+spec:
+  type: NodePort
+  ports:
+    - protocol: TCP
+      port: 80
+      nodePort: 30080

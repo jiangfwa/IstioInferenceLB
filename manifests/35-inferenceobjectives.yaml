@@ -1,0 +1,27 @@
+apiVersion: inference.networking.x-k8s.io/v1alpha2
+kind: InferenceObjective
+metadata:
+  name: asr-realtime
+  namespace: asrlab
+  labels:
+    app.kubernetes.io/name: asr-epp
+    app.kubernetes.io/component: inference-objective
+    app.kubernetes.io/part-of: asrlab
+spec:
+  poolRef:
+    name: asr-pool
+  priority: 10
+---
+apiVersion: inference.networking.x-k8s.io/v1alpha2
+kind: InferenceObjective
+metadata:
+  name: asr-batch
+  namespace: asrlab
+  labels:
+    app.kubernetes.io/name: asr-epp
+    app.kubernetes.io/component: inference-objective
+    app.kubernetes.io/part-of: asrlab
+spec:
+  poolRef:
+    name: asr-pool
+  priority: -10

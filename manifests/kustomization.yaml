@@ -1,0 +1,21 @@
+# 只列真正要 apply 的清单。
+# 刻意排除 70-gateway-nodeport.yaml：它是 kubectl patch 片段，不是 k8s 对象
+# （apply 会报 missing apiVersion/kind），要在网关 Service 生成之后再单独 patch。
+#
+# 不在这里加 commonLabels：`app: asr-worker` 等标签是 Deployment / InferencePool 的
+# selector 依据，注入会改坏 selector。
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - 00-namespace.yaml
+  - 10-worker.yaml
+  - 15-worker-slow.yaml
+  - 20-epp.yaml
+  - 30-inferencepool.yaml
+  - 35-inferenceobjectives.yaml
+  - 40-gateway.yaml
+  - 50-httproute.yaml
+  - 55-grpcroute.yaml
+  - 80-baseline.yaml
+  - 90-prometheus.yaml
+  - 91-scaledobject.yaml

@@ -1,0 +1,61 @@
+# T14: scale asr-worker on queue depth (KEDA + Prometheus scaler).
+#
+# Why KEDA and not a plain HPA: stock HPA cannot consume a PromQL expression, and
+# prometheus-adapter needs a serving certificate that has to be minted by hand in
+# a lab cluster. KEDA (installed by scripts/install-keda.sh) turns this
+# ScaledObject into a normal HPA (keda-hpa-asr-worker-queue) backed by
+# external.metrics.k8s.io, so `kubectl -n asrlab get hpa` still shows real
+# TARGETS.
+#
+# Metric choice: sum of queued requests across the fast workers. `tier!="slow"`
+# is deliberate — asr-worker-slow is the heterogeneous-instance fixture for T11
+# and its queue must not drive the fast fleet's replica count.
+#
+# Threshold: KEDA's prometheus scaler compares the query result to `threshold`
+# and asks for ceil(result / threshold) replicas. 5 queued requests per replica
+# is roughly one queue-slot per pod past its MAX_CONCURRENCY=4 running slots.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: asr-worker-queue
+  namespace: asrlab
+  labels:
+    app.kubernetes.io/name: asr-worker
+    app.kubernetes.io/component: autoscaler
+    app.kubernetes.io/part-of: asrlab
+spec:
+  scaleTargetRef:
+    name: asr-worker
+  minReplicaCount: 3
+  maxReplicaCount: 8
+  pollingInterval: 5
+  cooldownPeriod: 60
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 0
+          selectPolicy: Max
+          policies:
+            - type: Percent
+              value: 100
+              periodSeconds: 15
+            - type: Pods
+              value: 5
+              periodSeconds: 15
+        scaleDown:
+          stabilizationWindowSeconds: 30
+          policies:
+            - type: Percent
+              value: 50
+              periodSeconds: 30
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.asrlab.svc.cluster.local:9090
+        metricName: asr_queue_depth
+        query: sum(asr_queue_depth{namespace="asrlab",app="asr-worker",tier!="slow"})
+        threshold: "5"
+        # Below this the ScaledObject stays inactive and minReplicaCount wins.
+        activationThreshold: "2"
+        ignoreNullValues: "true"

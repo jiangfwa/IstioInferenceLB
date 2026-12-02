@@ -1,0 +1,30 @@
+# T7 结论：GRPCRoute 可以带 InferencePool 后端。
+# 实测（Istio 1.32.0）：ResolvedRefs=True、Accepted=True，gRPC 请求经 EPP 选点后到达 worker。
+#
+# 两个前提：
+#   1. Gateway 的 listener 必须在 allowedRoutes.kinds 里放行 GRPCRoute（见 40-gateway.yaml）。
+#   2. 改完 allowedRoutes 后 istiod 不会重算已有 GRPCRoute 的 Accepted 状态，
+#      需要重建 GRPCRoute 或重启 istiod，否则状态一直是 NotAllowedByListeners（实际已生效）。
+#
+# GRPCRoute 比 HTTPRoute 更精确：按 gRPC service/method 匹配，不用拿 path 前缀凑。
+apiVersion: gateway.networking.k8s.io/v1
+kind: GRPCRoute
+metadata:
+  name: asr-grpc-route
+  namespace: asrlab
+  labels:
+    app.kubernetes.io/part-of: asrlab
+spec:
+  parentRefs:
+    - name: asr-gateway
+      namespace: asrlab
+      sectionName: http
+  rules:
+    - matches:
+        - method:
+            service: asr.v1.AsrService
+      backendRefs:
+        # InferencePool 的 backendRef 不写 port：端口由 pool 的 targetPorts 决定。
+        - group: inference.networking.k8s.io
+          kind: InferencePool
+          name: asr-pool

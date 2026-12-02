@@ -1,0 +1,66 @@
+# mock ASR worker：gRPC :50051（AsrService）+ HTTP :8080（/metrics、/healthz）。
+# 端口 / 指标 / 行为契约见 CONTRACTS.md。
+#
+# 注意：Pod 上的 `app: asr-worker` 是 InferencePool.spec.selector.matchLabels 的匹配依据，
+# 改这里必须同步改 30-inferencepool.yaml。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: asr-worker
+  namespace: asrlab
+  labels:
+    app: asr-worker
+    app.kubernetes.io/name: asr-worker
+    app.kubernetes.io/component: worker
+    app.kubernetes.io/part-of: asrlab
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: asr-worker
+  template:
+    metadata:
+      labels:
+        app: asr-worker
+        app.kubernetes.io/name: asr-worker
+        app.kubernetes.io/component: worker
+        app.kubernetes.io/part-of: asrlab
+    spec:
+      containers:
+        - name: worker
+          image: asrlab/worker:dev
+          # 镜像由本地构建 + kind load 提供，不走 registry。
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: grpc
+              containerPort: 50051
+              protocol: TCP
+            - name: metrics
+              containerPort: 8080
+              protocol: TCP
+          env:
+            # 并发上限：超出后进队列
+            - name: MAX_CONCURRENCY
+              value: "4"
+            # 队列上限：超出返回 gRPC ResourceExhausted
+            - name: MAX_QUEUE
+              value: "64"
+            # 处理耗时 = duration_ms / SPEEDUP
+            - name: SPEEDUP
+              value: "100"
+            # 逗号分隔，EPP 用 asr_model_loaded{model="..."} 做加载判断
+            - name: MODELS
+              value: "whisper-large-v3,whisper-tiny"
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+          # 只声明 requests：kind 单机上保证调度与压测噪声可控，不设 limits 以免 CPU 节流。
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
