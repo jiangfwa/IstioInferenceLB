@@ -1,0 +1,156 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "一次 gRPC 请求：EPP 在 header 阶段就把目标 Pod 定下来",
+    "viewBox": [
+      1000,
+      560
+    ],
+    "column_fit": "spread",
+    "locale": "zh-CN",
+    "quality_profile": "showcase"
+  },
+  "participants": [
+    {
+      "id": "client",
+      "type": "external",
+      "label": "gRPC 客户端",
+      "sublabel": "asr.v1.AsrService"
+    },
+    {
+      "id": "gw",
+      "type": "cloud",
+      "label": "Gateway",
+      "sublabel": "Envoy + ext_proc"
+    },
+    {
+      "id": "epp",
+      "type": "backend",
+      "label": "EPP",
+      "sublabel": "选点器 :9002"
+    },
+    {
+      "id": "worker",
+      "type": "backend",
+      "label": "worker Pod",
+      "sublabel": "10.244.x.x:50051"
+    }
+  ],
+  "segments": [
+    {
+      "from": 155,
+      "to": 230,
+      "label": "选点"
+    },
+    {
+      "from": 250,
+      "to": 400,
+      "label": "执行"
+    },
+    {
+      "from": 410,
+      "to": 500,
+      "label": "返回"
+    }
+  ],
+  "messages": [
+    {
+      "id": "req",
+      "from": "client",
+      "to": "gw",
+      "y": 175,
+      "label": "POST /asr.v1.AsrService/Transcribe",
+      "variant": "emphasis"
+    },
+    {
+      "id": "ask",
+      "from": "gw",
+      "to": "epp",
+      "y": 200,
+      "label": "ext_proc：request headers",
+      "variant": "dashed"
+    },
+    {
+      "id": "reply",
+      "from": "epp",
+      "to": "gw",
+      "y": 240,
+      "label": "x-gateway-destination-endpoint = 10.244.1.2:50051",
+      "variant": "return"
+    },
+    {
+      "id": "route",
+      "from": "gw",
+      "to": "worker",
+      "y": 290,
+      "label": "body 原样回显 + 直连 podIP",
+      "variant": "emphasis"
+    },
+    {
+      "id": "stream",
+      "from": "worker",
+      "to": "gw",
+      "y": 340,
+      "label": "TranscriptChunk（流式）",
+      "variant": "return"
+    },
+    {
+      "id": "done",
+      "from": "gw",
+      "to": "client",
+      "y": 460,
+      "label": "200 OK",
+      "variant": "return"
+    }
+  ],
+  "activations": [
+    {
+      "participant": "gw",
+      "from": 180,
+      "to": 470,
+      "type": "cloud"
+    },
+    {
+      "participant": "epp",
+      "from": 195,
+      "to": 246,
+      "type": "backend"
+    },
+    {
+      "participant": "worker",
+      "from": 285,
+      "to": 350,
+      "type": "backend"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "只在 header 阶段做决策",
+      "items": [
+        "EPP 解析请求头，不看业务 payload",
+        "选点结果是 podIP:port，写进 header 和动态 metadata",
+        "网关用 metadata 覆盖目标，选不到就 503"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "body 必须原样回显",
+      "items": [
+        "Istio 把 body 模式设成 FULL_DUPLEX_STREAMED",
+        "该模式下 Envoy 自己不转发 body，只认 streamed_response",
+        "回普通 BodyResponse 会被判 spurious，请求 500"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "一次连接的代价",
+      "items": [
+        "header 阶段一次 RTT，body 阶段逐块透传",
+        "EPP 挂掉：failOpen 生效，回落 LEAST_REQUEST",
+        "已知缺陷：ext_proc 可能静默退化成 dummy 集群"
+      ]
+    }
+  ]
+}

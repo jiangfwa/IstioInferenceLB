@@ -1,0 +1,222 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "集群里到底有哪些东西：一个 kind 集群跑完整条链路",
+    "quality_profile": "showcase",
+    "locale": "zh-CN",
+    "viewBox": [
+      1240,
+      700
+    ]
+  },
+  "components": [
+    {
+      "id": "client",
+      "type": "external",
+      "label": "本机 curl / grpcurl",
+      "sublabel": "localhost:18080",
+      "pos": [
+        40,
+        330
+      ],
+      "size": [
+        170,
+        60
+      ]
+    },
+    {
+      "id": "istiod",
+      "type": "security",
+      "label": "istiod",
+      "sublabel": "ns istio-system",
+      "pos": [
+        70,
+        130
+      ],
+      "size": [
+        170,
+        58
+      ]
+    },
+    {
+      "id": "gw",
+      "type": "cloud",
+      "label": "Gateway asr-gateway",
+      "sublabel": "Envoy + ext_proc",
+      "pos": [
+        330,
+        330
+      ],
+      "size": [
+        180,
+        60
+      ]
+    },
+    {
+      "id": "epp",
+      "type": "backend",
+      "label": "EPP Deployment",
+      "sublabel": "9002 / 9090",
+      "pos": [
+        330,
+        500
+      ],
+      "size": [
+        180,
+        60
+      ]
+    },
+    {
+      "id": "workers",
+      "type": "backend",
+      "label": "asr-worker ×3",
+      "sublabel": "mock ASR :50051",
+      "pos": [
+        660,
+        190
+      ],
+      "size": [
+        190,
+        60
+      ]
+    },
+    {
+      "id": "slow",
+      "type": "backend",
+      "label": "asr-worker-slow",
+      "sublabel": "SPEEDUP=1",
+      "pos": [
+        660,
+        330
+      ],
+      "size": [
+        190,
+        60
+      ]
+    },
+    {
+      "id": "prom",
+      "type": "database",
+      "label": "Prometheus",
+      "sublabel": "抓 asr_queue_depth",
+      "pos": [
+        960,
+        330
+      ],
+      "size": [
+        180,
+        60
+      ]
+    },
+    {
+      "id": "keda",
+      "type": "messagebus",
+      "label": "KEDA ScaledObject",
+      "sublabel": "keda-hpa-asr-worker-queue",
+      "pos": [
+        960,
+        500
+      ],
+      "size": [
+        180,
+        60
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "kind cluster lab（1 control-plane + 2 worker）",
+      "wraps": [
+        "istiod",
+        "gw",
+        "epp",
+        "workers",
+        "slow",
+        "prom",
+        "keda"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "c-gw",
+      "from": "client",
+      "to": "gw",
+      "label": "端口转发 18080",
+      "variant": "emphasis",
+      "labelDy": 25
+    },
+    {
+      "id": "gw-epp",
+      "from": "gw",
+      "to": "epp",
+      "label": "ext_proc :9002",
+      "variant": "dashed",
+      "labelDy": 32
+    },
+    {
+      "id": "gw-workers",
+      "from": "gw",
+      "to": "workers",
+      "label": "选中即直连",
+      "variant": "emphasis"
+    },
+    {
+      "id": "gw-slow",
+      "from": "gw",
+      "to": "slow",
+      "label": "也会分到流量",
+      "labelDy": 22
+    },
+    {
+      "id": "prom-workers",
+      "from": "prom",
+      "to": "workers",
+      "label": "抓 /metrics"
+    },
+    {
+      "id": "keda-prom",
+      "from": "keda",
+      "to": "prom",
+      "label": "查队列深度"
+    },
+    {
+      "id": "keda-workers",
+      "from": "keda",
+      "to": "slow",
+      "label": "扩缩 replicas",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "三个入口",
+      "items": [
+        "18080 → asr-gateway（走 EPP）",
+        "18081 → asr-gateway-base（直连 Service 做对照）",
+        "18095 → Prometheus"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "CRD 谁来创建",
+      "items": [
+        "Gateway API v1.7.0 standard-install.yaml",
+        "GIE CRD v1.0.1（InferencePool / InferenceObjective）",
+        "InferencePool 由 istiod 转成 shadow Service + Envoy 集群"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "本机限制",
+      "items": [
+        "kind 无 LoadBalancer → Gateway 显示 Programmed=False 是正常的",
+        "docker buildx 不可用 → 用 docker commit 打镜像",
+        "kind load 会丢 blob → 走 ctr images import"
+      ]
+    }
+  ]
+}

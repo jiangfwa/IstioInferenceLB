@@ -1,0 +1,242 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "选点发生在网关上：一次请求怎么落到某个 Pod",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1180,
+      700
+    ],
+    "locale": "zh-CN"
+  },
+  "components": [
+    {
+      "id": "client",
+      "type": "external",
+      "label": "gRPC 客户端",
+      "sublabel": "asr.v1.AsrService",
+      "pos": [
+        40,
+        290
+      ],
+      "size": [
+        140,
+        64
+      ]
+    },
+    {
+      "id": "gw",
+      "type": "cloud",
+      "label": "Istio Gateway",
+      "sublabel": "Envoy + ext_proc",
+      "tag": "asr-gateway",
+      "pos": [
+        300,
+        290
+      ],
+      "size": [
+        160,
+        64
+      ]
+    },
+    {
+      "id": "route",
+      "type": "backend",
+      "label": "HTTPRoute",
+      "sublabel": "匹配 /asr.v1.AsrService/",
+      "pos": [
+        565,
+        110
+      ],
+      "size": [
+        190,
+        58
+      ]
+    },
+    {
+      "id": "pool",
+      "type": "backend",
+      "label": "InferencePool",
+      "sublabel": "asr-pool · 选 Pod 不选 Service",
+      "pos": [
+        560,
+        290
+      ],
+      "size": [
+        200,
+        62
+      ]
+    },
+    {
+      "id": "epp",
+      "type": "backend",
+      "label": "EPP",
+      "sublabel": "ext_proc gRPC :9002",
+      "tag": "自研",
+      "pos": [
+        295,
+        470
+      ],
+      "size": [
+        170,
+        62
+      ]
+    },
+    {
+      "id": "k8s",
+      "type": "cloud",
+      "label": "Kubernetes API",
+      "sublabel": "InferencePool / Pods",
+      "pos": [
+        40,
+        470
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "w1",
+      "type": "backend",
+      "label": "worker-1",
+      "sublabel": ":50051",
+      "pos": [
+        880,
+        160
+      ],
+      "size": [
+        120,
+        56
+      ]
+    },
+    {
+      "id": "w2",
+      "type": "backend",
+      "label": "worker-2",
+      "sublabel": ":50051",
+      "pos": [
+        880,
+        290
+      ],
+      "size": [
+        120,
+        56
+      ]
+    },
+    {
+      "id": "w3",
+      "type": "backend",
+      "label": "worker-3",
+      "sublabel": ":50051",
+      "pos": [
+        880,
+        420
+      ],
+      "size": [
+        120,
+        56
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "security-group",
+      "label": "namespace asrlab",
+      "wraps": [
+        "gw",
+        "route",
+        "pool",
+        "epp",
+        "k8s",
+        "w1",
+        "w2",
+        "w3"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "c-gw",
+      "from": "client",
+      "to": "gw",
+      "label": "gRPC over HTTP/2",
+      "variant": "emphasis"
+    },
+    {
+      "id": "route-pool",
+      "from": "route",
+      "to": "pool",
+      "label": "backendRef",
+      "labelDy": 40
+    },
+    {
+      "id": "gw-pool",
+      "from": "gw",
+      "to": "pool",
+      "label": "HTTPRoute 选中"
+    },
+    {
+      "id": "gw-epp",
+      "from": "gw",
+      "to": "epp",
+      "label": "ext_proc：发哪个 Pod？",
+      "variant": "dashed",
+      "labelDy": 55
+    },
+    {
+      "id": "pool-w1",
+      "from": "pool",
+      "to": "w1",
+      "label": "直连 podIP",
+      "variant": "emphasis"
+    },
+    {
+      "id": "pool-w2",
+      "from": "pool",
+      "to": "w2"
+    },
+    {
+      "id": "pool-w3",
+      "from": "pool",
+      "to": "w3"
+    },
+    {
+      "id": "epp-k8s",
+      "from": "epp",
+      "to": "k8s",
+      "label": "5s 发现端点",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "为什么不用 Service",
+      "items": [
+        "ClusterIP 由 kube-proxy 随机转发",
+        "网关拿不到「哪个 Pod 更闲」",
+        "InferencePool 直接选 Pod，网关按 podIP:port 直连"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "谁做决策",
+      "items": [
+        "网关不选点，只执行",
+        "EPP 看队列深度、在途数、KV cache、已加载 LoRA",
+        "结果写成 header + metadata，网关按 metadata 覆盖目标"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "失效怎么降级",
+      "items": [
+        "发现 5s、抓指标 1s，抓失败沿用旧值",
+        "EPP 挂掉 → failOpen → 回落 LEAST_REQUEST",
+        "已知问题：ext_proc 可能静默退化为 dummy 集群"
+      ]
+    }
+  ]
+}
